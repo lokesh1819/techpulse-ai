@@ -1976,10 +1976,10 @@ async function runFeedCollection(env, options) {
       `INSERT INTO daily_metrics (day, articles_collected, duplicates_skipped, collection_runs, feed_errors)
        VALUES (?, ?, ?, 1, ?)
        ON CONFLICT(day) DO UPDATE SET
-         articles_collected = articles_collected + excluded.articles_collected,
-         duplicates_skipped = duplicates_skipped + excluded.duplicates_skipped,
-         collection_runs = collection_runs + 1,
-         feed_errors = feed_errors + excluded.feed_errors`
+         articles_collected = daily_metrics.articles_collected + excluded.articles_collected,
+         duplicates_skipped = daily_metrics.duplicates_skipped + excluded.duplicates_skipped,
+         collection_runs = daily_metrics.collection_runs + 1,
+         feed_errors = daily_metrics.feed_errors + excluded.feed_errors`
     ).bind(todayKey, insertedTotal, duplicatesTotal, errorsTotal)
   );
   const chunkSize = 40;
