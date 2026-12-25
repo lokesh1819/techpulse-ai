@@ -1,0 +1,48 @@
+{
+  "name": "techpulse-ai",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fully automated AI & technology news aggregator built on Cloudflare Workers, D1, Cron Triggers, React, Vite, and Tailwind CSS.",
+  "scripts": {
+    "dev": "vite",
+    "dev:worker": "wrangler dev --local",
+    "build": "tsc -b && vite build",
+    "build:frontend": "vite build",
+    "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.worker.json --noEmit",
+    "preview": "vite preview",
+    "deploy": "npm run build && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply techpulse-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply techpulse-db --remote",
+    "db:init:neon": "node scripts/init-neon.mjs",
+    "db:init:turso": "node scripts/init-turso.mjs",
+    "db:export": "wrangler d1 export techpulse-db --remote --output backup.sql --compatibility sqlite3_cli_only",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "feeds:verify": "node scripts/verify-feeds.mjs",
+    "admin:hash": "node scripts/hash-admin-password.mjs",
+    "lint": "npm run typecheck"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.18.0",
+    "@neondatabase/serverless": "^1.2.2",
+    "@vercel/schedules": "^0.1.0",
+    "lucide-react": "^0.469.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250109.0",
+    "@playwright/test": "^1.49.1",
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/react": "^19.0.2",
+    "@types/react-dom": "^19.0.2",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "vitest": "^2.1.8",
+    "wrangler": "^4.0.0"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "buildCommand": "npm run build:frontend",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/index.ts": {
+      "maxDuration": 30
+    },
+    "api/collect.ts": {
+      "maxDuration": 60,
+      "experimentalTriggers": [
+        { "type": "schedule/v1beta" }
+      ]
+    }
+  },
+  "schedules": {
+    "collect-news": {
+      "schedule": "*/15 * * * *",
+      "function": "api/collect"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index?__tp_path=/api/$1" },
+    { "source": "/rss.xml", "destination": "/api/index?__tp_path=/rss.xml" },
+    { "source": "/rss/:slug.xml", "destination": "/api/index?__tp_path=/rss/:slug.xml" },
+    { "source": "/sitemap.xml", "destination": "/api/index?__tp_path=/sitemap.xml" },
+    { "source": "/robots.txt", "destination": "/api/index?__tp_path=/robots.txt" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
+    }
+  ]
+}

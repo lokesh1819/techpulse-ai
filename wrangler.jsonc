@@ -1,0 +1,56 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "techpulse-ai",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-24",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // Serve built React SPA from ./dist with Worker handling API, SEO, and RSS routes first
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api/*",
+      "/rss.xml",
+      "/rss/*",
+      "/sitemap.xml",
+      "/robots.txt"
+    ]
+  },
+
+  // Replace database_id after running: npx wrangler d1 create techpulse-db
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "techpulse-db",
+      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "migrations_dir": "./migrations"
+    }
+  ],
+
+  // Free-tier allows up to 5 cron triggers; 1 trigger every 5 minutes polls staggered batches
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+
+  "vars": {
+    "SITE_NAME": "TechPulse AI",
+    "SITE_TAGLINE": "Real-time AI, Technology & Hardware Intelligence",
+    "SITE_URL": "https://techpulse-ai.YOUR-SUBDOMAIN.workers.dev",
+    "DEFAULT_TIMEZONE": "Asia/Kolkata",
+    "MAX_SOURCES_PER_RUN": "6",
+    "MAX_ARTICLES_PER_SOURCE": "20",
+    "FEED_FETCH_TIMEOUT_MS": "8000",
+    "FEED_MAX_BYTES": "1500000",
+    "ARTICLE_RETENTION_DAYS": "45",
+    "LOG_RETENTION_DAYS": "14",
+    "ENVIRONMENT": "production",
+    "ENABLE_ADS": "false",
+    "ENABLE_AI_SUMMARIES": "false"
+  },
+
+  "observability": {
+    "enabled": true
+  }
+}
