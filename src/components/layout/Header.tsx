@@ -1,5 +1,6 @@
 import {
   Bookmark,
+  LogOut,
   Menu,
   Monitor,
   Moon,
@@ -18,6 +19,7 @@ interface HeaderProps {
   bookmarkCount: number;
   onNavigate: (to: string) => void;
   onOpenMobileMenu: () => void;
+  onLogout?: () => void;
 }
 
 export function Header({
@@ -27,6 +29,7 @@ export function Header({
   bookmarkCount,
   onNavigate,
   onOpenMobileMenu,
+  onLogout,
 }: HeaderProps) {
   const cycleTheme = () => {
     const order: ThemeMode[] = ['light', 'dark', 'system'];
@@ -142,6 +145,18 @@ export function Header({
           >
             <Shield className="h-4 w-4" />
           </Button>
+
+          {onLogout && (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onLogout}
+              aria-label="Sign out"
+              title="Sign out"
+            >
+              <LogOut className="h-4 w-4" />
+            </Button>
+          )}
         </div>
       </div>
 

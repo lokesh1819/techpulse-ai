@@ -2875,58 +2875,17 @@ async function handleAdminExport(request, env) {
 }
 
 // worker/cache.ts
-function getEdgeCache() {
-  try {
-    const storage = typeof caches !== "undefined" ? caches : null;
-    return storage?.default ?? null;
-  } catch {
-    return null;
-  }
-}
-async function matchCache(request) {
-  const cache = getEdgeCache();
-  if (!cache || request.method !== "GET") return null;
-  try {
-    const hit = await cache.match(request);
-    if (!hit) return null;
-    const headers = new Headers(hit.headers);
-    headers.set("X-Cache", "HIT");
-    return new Response(hit.body, {
-      status: hit.status,
-      statusText: hit.statusText,
-      headers
-    });
-  } catch {
-    return null;
-  }
+async function matchCache(_request) {
+  return null;
 }
 function putCache(request, response, ttlSeconds, ctx) {
   if (request.method !== "GET" || !response.ok) return;
   try {
-    response.headers.set(
-      "Cache-Control",
-      `public, max-age=${ttlSeconds}, s-maxage=${ttlSeconds}, stale-while-revalidate=${ttlSeconds * 2}`
-    );
+    response.headers.set("Cache-Control", `private, max-age=${Math.min(ttlSeconds, 30)}`);
   } catch {
   }
-  const cache = getEdgeCache();
-  if (!cache) return;
-  try {
-    const cloned = response.clone();
-    const headers = new Headers(cloned.headers);
-    headers.set("X-Cache", "MISS");
-    const cacheable = new Response(cloned.body, {
-      status: cloned.status,
-      statusText: cloned.statusText,
-      headers
-    });
-    const promise = cache.put(request, cacheable).catch(() => {
-    });
-    if (ctx) {
-      ctx.waitUntil(promise);
-    }
-  } catch {
-  }
+  void ctx;
+  return;
 }
 
 // worker/routes/public.ts
@@ -3518,6 +3477,19 @@ async function routeApi(request, env, ctx) {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const method = request.method.toUpperCase();
   const apiPath = path.startsWith("/api/v1/") ? `/api/${path.slice(8)}` : path;
+  if (method === "POST" && apiPath === "/api/admin/login") {
+    return handleAdminLogin(request, env);
+  }
+  if (method === "POST" && apiPath === "/api/admin/logout") {
+    return handleAdminLogout(request);
+  }
+  if (method === "GET" && apiPath === "/api/admin/me") {
+    return handleAdminMe(request, env);
+  }
+  const session = await getAdminSession(request, env);
+  if (!session) {
+    return errorResponse("Authentication required. Please sign in to access TechPulse AI.", 401, "UNAUTHORIZED");
+  }
   if (method === "GET" && apiPath === "/api/news") {
     return handleListNews(request, env, ctx);
   }
@@ -3588,15 +3560,6 @@ async function routeApi(request, env, ctx) {
   }
   if (method === "POST" && apiPath === "/api/reports") {
     return handleSubmitReport(request, env);
-  }
-  if (method === "POST" && apiPath === "/api/admin/login") {
-    return handleAdminLogin(request, env);
-  }
-  if (method === "POST" && apiPath === "/api/admin/logout") {
-    return handleAdminLogout(request);
-  }
-  if (method === "GET" && apiPath === "/api/admin/me") {
-    return handleAdminMe(request, env);
   }
   if (method === "GET" && apiPath === "/api/admin/metrics") {
     return handleAdminMetrics(request, env);
@@ -3741,20 +3704,6 @@ ${items.join("\n")}
   });
   applySecurityHeaders(headers);
   return new Response(xml, { status: 200, headers });
-}
-function handleRobotsTxt(env) {
-  const siteUrl = (env.SITE_URL || "https://techpulse-ai.workers.dev").replace(/\/$/, "");
-  const body = `User-agent: *
-Allow: /
-Disallow: /admin
-Disallow: /api/admin/
-Disallow: /search
-
-Sitemap: ${siteUrl}/sitemap.xml
-`;
-  const headers = new Headers({ "Content-Type": "text/plain; charset=utf-8" });
-  applySecurityHeaders(headers);
-  return new Response(body, { status: 200, headers });
 }
 
 // api/_lib/libsqlAdapter.ts
@@ -4122,15 +4071,24 @@ async function handler(request) {
     });
   }
   try {
+    if (path === "/robots.txt") {
+      return new Response("User-agent: *\nDisallow: /\n", {
+        status: 200,
+        headers: { "Content-Type": "text/plain; charset=utf-8" }
+      });
+    }
+    if (path.startsWith("/api/")) {
+      return await routeApi(effectiveRequest, env, ctx);
+    }
+    const session = await getAdminSession(effectiveRequest, env);
+    if (!session) {
+      return errorResponse("Authentication required", 401, "UNAUTHORIZED");
+    }
     if (path === "/sitemap.xml") return await handleSitemapXml(env);
-    if (path === "/robots.txt") return handleRobotsTxt(env);
     if (path === "/rss.xml") return await handleRssFeed(env);
     const rssCatMatch = /^\/rss\/([a-z0-9-]+)\.xml$/.exec(path);
     if (rssCatMatch && isValidSlug(rssCatMatch[1])) {
       return await handleRssFeed(env, rssCatMatch[1]);
-    }
-    if (path.startsWith("/api/")) {
-      return await routeApi(effectiveRequest, env, ctx);
     }
     return errorResponse(`Route not found: ${path}`, 404, "NOT_FOUND");
   } catch (err) {

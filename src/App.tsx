@@ -22,6 +22,7 @@ import { SettingsPage } from '@/pages/SettingsPage';
 import { StatusPage } from '@/pages/StatusPage';
 import { LegalPage } from '@/pages/LegalPage';
 import { AdminPage } from '@/pages/AdminPage';
+import { LoginGatePage } from '@/pages/LoginGatePage';
 
 const LEGAL_ROUTES = new Set([
   'about',
@@ -52,6 +53,7 @@ export function App() {
     resetAll,
   } = useLocalState();
 
+  const [authState, setAuthState] = useState<'checking' | 'unauthenticated' | 'authenticated'>('checking');
   const [siteName, setSiteName] = useState('TechPulse AI');
   const [announcement, setAnnouncement] = useState('');
   const [breaking, setBreaking] = useState<ArticleSummary[]>([]);
@@ -62,6 +64,18 @@ export function App() {
   const [staleCache, setStaleCache] = useState(false);
 
   useEffect(() => {
+    api
+      .adminMe()
+      .then((res) => {
+        setAuthState(res.data.authenticated ? 'authenticated' : 'unauthenticated');
+      })
+      .catch(() => {
+        setAuthState('unauthenticated');
+      });
+  }, []);
+
+  useEffect(() => {
+    if (authState !== 'authenticated') return;
     void Promise.allSettled([
       api.getSettings().then((r) => {
         setSiteName(r.data.settings.siteName || 'TechPulse AI');
@@ -71,7 +85,34 @@ export function App() {
       api.getSources().then((r) => setSources(r.data.items)),
       api.getTags().then((r) => setTags(r.data.items)),
     ]);
-  }, []);
+  }, [authState]);
+
+  const handleLogout = async () => {
+    await api.adminLogout().catch(() => {});
+    setAuthState('unauthenticated');
+    setBreaking([]);
+    setSources([]);
+    setTags([]);
+    navigate('/');
+  };
+
+  if (authState === 'checking') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg)] text-sm text-[var(--fg-subtle)]">
+        Checking session…
+      </div>
+    );
+  }
+
+  if (authState === 'unauthenticated') {
+    return (
+      <LoginGatePage
+        themeMode={themeMode}
+        onThemeChange={setThemeMode}
+        onAuthenticated={() => setAuthState('authenticated')}
+      />
+    );
+  }
 
   // Route matching
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
@@ -97,6 +138,7 @@ export function App() {
         bookmarkCount={bookmarks.length}
         onNavigate={navigate}
         onOpenMobileMenu={() => setMobileMenuOpen(true)}
+        onLogout={() => void handleLogout()}
       />
 
       <CategoryNav currentPath={cleanPath} onNavigate={navigate} />

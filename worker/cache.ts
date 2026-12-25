@@ -13,22 +13,8 @@ export function getEdgeCache(): Cache | null {
   }
 }
 
-export async function matchCache(request: Request): Promise<Response | null> {
-  const cache = getEdgeCache();
-  if (!cache || request.method !== 'GET') return null;
-  try {
-    const hit = await cache.match(request);
-    if (!hit) return null;
-    const headers = new Headers(hit.headers);
-    headers.set('X-Cache', 'HIT');
-    return new Response(hit.body, {
-      status: hit.status,
-      statusText: hit.statusText,
-      headers,
-    });
-  } catch {
-    return null;
-  }
+export async function matchCache(_request: Request): Promise<Response | null> {
+  return null;
 }
 
 export function putCache(
@@ -39,32 +25,14 @@ export function putCache(
 ): void {
   if (request.method !== 'GET' || !response.ok) return;
 
-  // Always set CDN cache headers (works natively on Vercel CDN & Cloudflare)
+  // Keep responses private because the portal is gated behind a signed session cookie
   try {
-    response.headers.set(
-      'Cache-Control',
-      `public, max-age=${ttlSeconds}, s-maxage=${ttlSeconds}, stale-while-revalidate=${ttlSeconds * 2}`
-    );
+    response.headers.set('Cache-Control', `private, max-age=${Math.min(ttlSeconds, 30)}`);
   } catch {
     // Immutable response headers (ignore)
   }
 
-  const cache = getEdgeCache();
-  if (!cache) return;
-  try {
-    const cloned = response.clone();
-    const headers = new Headers(cloned.headers);
-    headers.set('X-Cache', 'MISS');
-    const cacheable = new Response(cloned.body, {
-      status: cloned.status,
-      statusText: cloned.statusText,
-      headers,
-    });
-    const promise = cache.put(request, cacheable).catch(() => {});
-    if (ctx) {
-      ctx.waitUntil(promise);
-    }
-  } catch {
-    // Ignore cache API errors in local dev
-  }
+  void ctx;
+  // Shared edge cache disabled while the site requires authentication
+  return;
 }

@@ -1,3 +1,4 @@
+import { getAdminSession } from './auth';
 import type { Env } from './env';
 import {
   handleAdminCleanup,
@@ -46,6 +47,23 @@ export async function routeApi(request: Request, env: Env, ctx: ExecutionContext
 
   // Optional /api/v1 prefix normalization
   const apiPath = path.startsWith('/api/v1/') ? `/api/${path.slice(8)}` : path;
+
+  // --- Admin Auth (accessible before login) ---
+  if (method === 'POST' && apiPath === '/api/admin/login') {
+    return handleAdminLogin(request, env);
+  }
+  if (method === 'POST' && apiPath === '/api/admin/logout') {
+    return handleAdminLogout(request);
+  }
+  if (method === 'GET' && apiPath === '/api/admin/me') {
+    return handleAdminMe(request, env);
+  }
+
+  // Require valid signed session for all portal & API endpoints (private site gate)
+  const session = await getAdminSession(request, env);
+  if (!session) {
+    return errorResponse('Authentication required. Please sign in to access TechPulse AI.', 401, 'UNAUTHORIZED');
+  }
 
   // --- Public news endpoints ---
   if (method === 'GET' && apiPath === '/api/news') {
@@ -128,17 +146,6 @@ export async function routeApi(request: Request, env: Env, ctx: ExecutionContext
   }
   if (method === 'POST' && apiPath === '/api/reports') {
     return handleSubmitReport(request, env);
-  }
-
-  // --- Admin Auth ---
-  if (method === 'POST' && apiPath === '/api/admin/login') {
-    return handleAdminLogin(request, env);
-  }
-  if (method === 'POST' && apiPath === '/api/admin/logout') {
-    return handleAdminLogout(request);
-  }
-  if (method === 'GET' && apiPath === '/api/admin/me') {
-    return handleAdminMe(request, env);
   }
 
   // --- Protected Admin Endpoints ---
