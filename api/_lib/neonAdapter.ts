@@ -1,35 +1,56 @@
 /**
- * D1-compatible adapter over Neon serverless Postgres (@neondatabase/serverless).
- * - Uses lazy initialization so build-time module evaluation never crashes without DATABASE_URL.
+ * D1-compatible adapter over standard PostgreSQL (`pg.Pool`) for Neon Serverless Postgres.
+ * - Uses lazy initialization so build-time evaluation never crashes without DATABASE_URL.
+ * - Connects directly to any pooled or direct Postgres URI (including Neon c-10 poolers).
  * - Translates SQLite `?` placeholders -> Postgres `$1, $2, ...` outside string literals.
  * - Translates `INSERT OR IGNORE INTO` -> `INSERT INTO ... ON CONFLICT DO NOTHING`.
  * - Translates 2-argument `MAX(a, b)` -> `GREATEST(a, b)`.
  * - Coerces Postgres bigint/numeric aggregate strings (`COUNT`, `SUM`) to JS numbers.
  */
-import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
+import pg from 'pg';
 
-let cachedSql: NeonQueryFunction<false, false> | null = null;
+const { Pool } = pg;
+
+let cachedPool: pg.Pool | null = null;
 let cachedUrl = '';
 
-function getSqlClient(): NeonQueryFunction<false, false> {
-  const url =
+function sanitizeConnectionUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    // node-pg handles sslmode=require via explicit ssl config; remove channel_binding flag for compatibility
+    parsed.searchParams.delete('channel_binding');
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+function getPool(): pg.Pool {
+  const rawUrl =
     process.env.DATABASE_URL_POOLED ||
     process.env.DATABASE_URL ||
     process.env.POSTGRES_URL ||
     process.env.NEON_DATABASE_URL ||
     '';
 
-  if (!url) {
+  if (!rawUrl) {
     throw new Error(
-      'Neon Postgres connection string is missing. Connect Neon in Vercel Marketplace (sets DATABASE_URL / POSTGRES_URL).'
+      'Neon Postgres connection string is missing. Set DATABASE_URL or POSTGRES_URL in Vercel Environment Variables.'
     );
   }
 
-  if (!cachedSql || cachedUrl !== url) {
-    cachedSql = neon(url);
-    cachedUrl = url;
+  if (!cachedPool || cachedUrl !== rawUrl) {
+    const isLocal = /localhost|127\.0\.0\.1/i.test(rawUrl);
+    cachedPool = new Pool({
+      connectionString: sanitizeConnectionUrl(rawUrl),
+      max: 5,
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 10_000,
+      ssl: isLocal ? undefined : { rejectUnauthorized: true },
+    });
+    cachedUrl = rawUrl;
   }
-  return cachedSql;
+  return cachedPool;
 }
 
 const NUMERIC_COLUMNS = new Set([
@@ -70,7 +91,6 @@ function coerceRowNumbers(row: Record<string, unknown>): Record<string, unknown>
 export function translateSqliteToPostgres(rawSql: string): string {
   let sql = rawSql;
 
-  // Convert INSERT OR IGNORE INTO ... -> INSERT INTO ... ON CONFLICT DO NOTHING
   if (/^\s*INSERT\s+OR\s+IGNORE\s+INTO\s+/i.test(sql)) {
     sql = sql.replace(/^\s*INSERT\s+OR\s+IGNORE\s+INTO\s+/i, 'INSERT INTO ');
     if (!/\bON\s+CONFLICT\b/i.test(sql)) {
@@ -78,10 +98,8 @@ export function translateSqliteToPostgres(rawSql: string): string {
     }
   }
 
-  // Convert SQLite 2-arg scalar MAX(a, b) -> PostgreSQL GREATEST(a, b)
   sql = sql.replace(/\bMAX\s*\(\s*([^(),]+?)\s*,\s*([^(),]+?)\s*\)/gi, 'GREATEST($1, $2)');
 
-  // Replace positional ? with $1, $2, ... outside single-quoted string literals
   let paramIdx = 0;
   let inSingleQuote = false;
   let result = '';
@@ -130,31 +148,31 @@ class NeonStatement {
 
   async all<T = Record<string, unknown>>(): Promise<{ results: T[]; success: true; meta: { changes: number } }> {
     const { text, params } = this.getPgQuery();
-    const rows = (await getSqlClient().query(text, params)) as Record<string, unknown>[];
+    const res = await getPool().query(text, params);
     return {
-      results: rows.map((r) => coerceRowNumbers(r) as T),
+      results: res.rows.map((r) => coerceRowNumbers(r as Record<string, unknown>) as T),
       success: true,
-      meta: { changes: rows.length },
+      meta: { changes: res.rowCount ?? res.rows.length },
     };
   }
 
   async first<T = Record<string, unknown>>(colName?: string): Promise<T | null> {
     const { text, params } = this.getPgQuery();
-    const rows = (await getSqlClient().query(text, params)) as Record<string, unknown>[];
-    if (!rows || rows.length === 0) return null;
-    const obj = coerceRowNumbers(rows[0]);
+    const res = await getPool().query(text, params);
+    if (res.rows.length === 0) return null;
+    const obj = coerceRowNumbers(res.rows[0] as Record<string, unknown>);
     if (colName) return (obj[colName] as T) ?? null;
     return obj as T;
   }
 
   async run(): Promise<{ success: true; meta: { changes: number; last_row_id: number } }> {
     const { text, params } = this.getPgQuery();
-    const rows = (await getSqlClient().query(text, params)) as Record<string, unknown>[];
+    const res = await getPool().query(text, params);
     return {
       success: true,
       meta: {
-        changes: rows.length,
-        last_row_id: Number((rows[0]?.id as number | string | undefined) ?? 0),
+        changes: res.rowCount ?? 0,
+        last_row_id: Number(((res.rows[0] as Record<string, unknown> | undefined)?.id as number | string | undefined) ?? 0),
       },
     };
   }
@@ -167,19 +185,32 @@ export function createNeonD1Adapter(): D1Database {
     },
     async batch(statements: NeonStatement[]) {
       if (statements.length === 0) return [];
-      const sql = getSqlClient();
-      const queries = statements.map((s) =>
-        sql.query(translateSqliteToPostgres(s.rawSql), s.args)
-      );
-      const batchResults = (await sql.transaction(queries)) as Record<string, unknown>[][];
-      return batchResults.map((rows) => ({
-        results: (rows ?? []).map((r) => coerceRowNumbers(r)),
-        success: true,
-        meta: {
-          changes: rows?.length ?? 0,
-          last_row_id: Number((rows?.[0]?.id as number | string | undefined) ?? 0),
-        },
-      }));
+      const client = await getPool().connect();
+      try {
+        await client.query('BEGIN');
+        const out = [];
+        for (const stmt of statements) {
+          const text = translateSqliteToPostgres(stmt.rawSql);
+          const res = await client.query(text, stmt.args);
+          out.push({
+            results: res.rows.map((r) => coerceRowNumbers(r as Record<string, unknown>)),
+            success: true,
+            meta: {
+              changes: res.rowCount ?? 0,
+              last_row_id: Number(
+                ((res.rows[0] as Record<string, unknown> | undefined)?.id as number | string | undefined) ?? 0
+              ),
+            },
+          });
+        }
+        await client.query('COMMIT');
+        return out;
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+      } finally {
+        client.release();
+      }
     },
   };
   return adapter as unknown as D1Database;

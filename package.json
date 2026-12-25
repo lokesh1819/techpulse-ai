@@ -29,6 +29,7 @@
     "@neondatabase/serverless": "^1.2.2",
     "@vercel/schedules": "^0.1.0",
     "lucide-react": "^0.469.0",
+    "pg": "^8.23.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
@@ -36,6 +37,7 @@
     "@cloudflare/workers-types": "^4.20250109.0",
     "@playwright/test": "^1.49.1",
     "@tailwindcss/vite": "^4.0.0",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",
     "@vitejs/plugin-react": "^4.3.4",
