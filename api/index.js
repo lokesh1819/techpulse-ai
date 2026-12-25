@@ -3171,7 +3171,7 @@ async function handleListCategories(request, env, ctx) {
      FROM categories c
      LEFT JOIN categories p ON p.id = c.parent_id
      LEFT JOIN article_categories ac ON ac.category_slug = c.slug
-     GROUP BY c.id
+     GROUP BY c.id, p.slug
      ORDER BY c.sort_order ASC, c.name ASC`
   ).all();
   const response = jsonResponse({
@@ -3279,7 +3279,7 @@ async function handleGetStatus(request, env, ctx) {
     duplicateCount: dupRow?.total ?? 0,
     clusterCount: clusterCount?.count ?? 0,
     lastRunDurationMs: lastLog?.duration_ms ?? null,
-    cronSchedule: "Every 5 minutes (staggered batch)",
+    cronSchedule: env.DB_DIALECT === "postgres" ? "Every 15 minutes (Vercel Schedules)" : "Every 5 minutes (staggered batch)",
     environment: env.ENVIRONMENT || "production"
   };
   const response = jsonResponse(payload);
