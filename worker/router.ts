@@ -5,13 +5,16 @@ import {
   handleAdminCollect,
   handleAdminCreateCategory,
   handleAdminCreateSource,
+  handleAdminCreateUser,
   handleAdminDeleteArticle,
   handleAdminDeleteSource,
+  handleAdminDeleteUser,
   handleAdminExport,
   handleAdminListArticles,
   handleAdminListCategories,
   handleAdminListReports,
   handleAdminListSources,
+  handleAdminListUsers,
   handleAdminLogin,
   handleAdminLogout,
   handleAdminLogs,
@@ -22,6 +25,7 @@ import {
   handleAdminUpdateReport,
   handleAdminUpdateSettings,
   handleAdminUpdateSource,
+  handleAdminUpdateUser,
 } from './routes/admin';
 import {
   handleGetArticle,
@@ -207,6 +211,19 @@ export async function routeApi(request: Request, env: Env, ctx: ExecutionContext
   }
   if (method === 'GET' && apiPath === '/api/admin/export') {
     return handleAdminExport(request, env);
+  }
+
+  if (method === 'GET' && apiPath === '/api/admin/users') {
+    return handleAdminListUsers(request, env);
+  }
+  if (method === 'POST' && apiPath === '/api/admin/users') {
+    return handleAdminCreateUser(request, env);
+  }
+  const adminUserMatch = /^\/api\/admin\/users\/(\d+)$/.exec(apiPath);
+  if (adminUserMatch) {
+    const id = Number.parseInt(adminUserMatch[1], 10);
+    if (method === 'PATCH') return handleAdminUpdateUser(request, env, id);
+    if (method === 'DELETE') return handleAdminDeleteUser(request, env, id);
   }
 
   return errorResponse(`API route not found: ${method} ${path}`, 404, 'NOT_FOUND');

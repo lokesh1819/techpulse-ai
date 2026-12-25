@@ -170,4 +170,22 @@ export const api = {
     requestJson<{ ok: true }>(`/api/admin/reports/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
   adminUpdateSettings: (payload: Record<string, unknown>) =>
     requestJson<{ ok: true }>('/api/admin/settings', { method: 'PUT', body: JSON.stringify(payload) }),
+  adminUsers: () =>
+    requestJson<{
+      ok: true;
+      ownerUsername: string | null;
+      items: Array<{ id: number; username: string; role: 'admin' | 'editor'; createdAt: string; lastLoginAt: string | null }>;
+    }>('/api/admin/users'),
+  adminCreateUser: (payload: { username: string; password: string; role: 'admin' | 'editor' }) =>
+    requestJson<{ ok: true; username: string; role: string }>('/api/admin/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  adminUpdateUser: (id: number, payload: { password?: string; role?: 'admin' | 'editor' }) =>
+    requestJson<{ ok: true }>(`/api/admin/users/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  adminDeleteUser: (id: number) =>
+    requestJson<{ ok: true }>(`/api/admin/users/${id}`, { method: 'DELETE' }),
 };

@@ -11,6 +11,7 @@ import {
   Shield,
   Star,
   Trash2,
+  UserPlus,
 } from 'lucide-react';
 import type {
   AdminOverviewMetrics,
@@ -26,7 +27,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
 
-type AdminTab = 'overview' | 'sources' | 'articles' | 'categories' | 'reports' | 'logs' | 'settings';
+type AdminTab = 'overview' | 'sources' | 'articles' | 'categories' | 'users' | 'reports' | 'logs' | 'settings';
 
 export function AdminPage() {
   const [authChecked, setAuthChecked] = useState(false);
@@ -63,6 +64,14 @@ export function AdminPage() {
   const [retentionDaysSetting, setRetentionDaysSetting] = useState('45');
   const [maxSourcesSetting, setMaxSourcesSetting] = useState('6');
 
+  // Users management
+  const [usersList, setUsersList] = useState<Array<{ id: number; username: string; role: 'admin' | 'editor'; createdAt: string; lastLoginAt: string | null }>>([]);
+  const [ownerUsername, setOwnerUsername] = useState<string | null>(null);
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserRole, setNewUserRole] = useState<'admin' | 'editor'>('editor');
+  const [showNewUserPassword, setShowNewUserPassword] = useState(false);
+
   useEffect(() => {
     api
       .adminMe()
@@ -76,13 +85,14 @@ export function AdminPage() {
 
   const refreshData = useCallback(async () => {
     try {
-      const [m, s, a, c, r, st] = await Promise.all([
+      const [m, s, a, c, r, st, u] = await Promise.all([
         api.adminMetrics(),
         api.adminSources(),
         api.adminArticles(),
         api.adminCategories(),
         api.adminReports(),
         api.getSettings(),
+        api.adminUsers(),
       ]);
       setMetrics(m.data.metrics);
       setSources(s.data.items);
@@ -94,6 +104,8 @@ export function AdminPage() {
       setAnnouncementSetting(st.data.settings.announcementBanner);
       setRetentionDaysSetting(String(st.data.settings.articleRetentionDays));
       setMaxSourcesSetting(String(st.data.settings.maxSourcesPerRun));
+      setUsersList(u.data.items);
+      setOwnerUsername(u.data.ownerUsername);
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : 'Failed to load admin data.');
     }
@@ -252,6 +264,23 @@ export function AdminPage() {
     );
   }
 
+  if (user.role !== 'admin') {
+    return (
+      <div className="mx-auto max-w-md px-4 py-16">
+        <Card className="p-6 text-center space-y-3">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-fg)]">
+            <Shield className="h-5 w-5" />
+          </div>
+          <h1 className="text-lg font-bold text-[var(--fg)]">Administrator Access Required</h1>
+          <p className="text-xs leading-relaxed text-[var(--fg-muted)]">
+            You are signed in as <strong>{user.username}</strong> ({user.role}). Only administrators can manage
+            users, feeds, categories, and site settings.
+          </p>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -302,6 +331,7 @@ export function AdminPage() {
             { id: 'sources', label: `Sources (${sources.length})` },
             { id: 'articles', label: `Articles (${articles.length})` },
             { id: 'categories', label: `Categories (${categories.length})` },
+            { id: 'users', label: `Users (${usersList.length + (ownerUsername ? 1 : 0)})` },
             { id: 'reports', label: `Reports (${reports.length})` },
             { id: 'logs', label: 'Collection Logs' },
             { id: 'settings', label: 'Settings' },
@@ -556,6 +586,161 @@ export function AdminPage() {
               </Card>
             ))}
           </div>
+        </div>
+      )}
+
+      {tab === 'users' && (
+        <div className="space-y-6">
+          <Card className="p-5">
+            <h2 className="mb-1 flex items-center gap-2 text-sm font-bold text-[var(--fg)]">
+              <UserPlus className="h-4 w-4 text-[var(--accent)]" />
+              Add New User (Works from Any Device)
+            </h2>
+            <p className="mb-4 text-xs text-[var(--fg-subtle)]">
+              Users added here are stored hashed in Neon Postgres and can sign in immediately from any phone,
+              tablet, or computer — no redeployment or Vercel settings needed.
+            </p>
+            <form
+              className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setFeedback(null);
+                try {
+                  await api.adminCreateUser({
+                    username: newUserName.trim(),
+                    password: newUserPassword,
+                    role: newUserRole,
+                  });
+                  setFeedback(`Added user "${newUserName.trim()}" (${newUserRole}). They can log in immediately!`);
+                  setNewUserName('');
+                  setNewUserPassword('');
+                  setNewUserRole('editor');
+                  await refreshData();
+                } catch (err) {
+                  setFeedback(err instanceof Error ? err.message : 'Could not add user');
+                }
+              }}
+            >
+              <Input
+                required
+                placeholder="Username (e.g. rahul)"
+                value={newUserName}
+                onChange={(e) => setNewUserName(e.target.value)}
+              />
+              <div className="relative">
+                <Input
+                  required
+                  minLength={6}
+                  type={showNewUserPassword ? 'text' : 'password'}
+                  placeholder="Password (min 6 chars)"
+                  className="pr-10"
+                  value={newUserPassword}
+                  onChange={(e) => setNewUserPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewUserPassword((v) => !v)}
+                  aria-label="Toggle password visibility"
+                  className="absolute right-2.5 top-2.5 text-[var(--fg-subtle)] hover:text-[var(--fg)] cursor-pointer"
+                >
+                  {showNewUserPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+              <select
+                value={newUserRole}
+                onChange={(e) => setNewUserRole(e.target.value as 'admin' | 'editor')}
+                className="h-10 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+              >
+                <option value="editor">Reader / Editor (can view portal only)</option>
+                <option value="admin">Admin (full control + manage users)</option>
+              </select>
+              <Button type="submit" variant="primary">
+                Add User
+              </Button>
+            </form>
+          </Card>
+
+          <Card className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--fg-subtle)]">
+                <tr>
+                  <th className="p-3">Username</th>
+                  <th className="p-3">Role</th>
+                  <th className="p-3">Last Login</th>
+                  <th className="p-3">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)]">
+                {ownerUsername && (
+                  <tr>
+                    <td className="p-3 font-semibold text-[var(--fg)]">{ownerUsername}</td>
+                    <td className="p-3">
+                      <Badge variant="accent">owner (env)</Badge>
+                    </td>
+                    <td className="p-3 text-[var(--fg-subtle)]">Managed via Vercel Env</td>
+                    <td className="p-3 text-[11px] text-[var(--fg-subtle)]">Always active</td>
+                  </tr>
+                )}
+                {usersList.map((u) => (
+                  <tr key={u.id}>
+                    <td className="p-3 font-semibold text-[var(--fg)]">{u.username}</td>
+                    <td className="p-3">
+                      <select
+                        value={u.role}
+                        aria-label={`Role for ${u.username}`}
+                        onChange={async (e) => {
+                          await api.adminUpdateUser(u.id, { role: e.target.value as 'admin' | 'editor' });
+                          setFeedback(`Updated role for ${u.username}.`);
+                          await refreshData();
+                        }}
+                        className="h-8 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 text-xs"
+                      >
+                        <option value="editor">editor (read only)</option>
+                        <option value="admin">admin (full)</option>
+                      </select>
+                    </td>
+                    <td className="p-3 text-[var(--fg-subtle)]">
+                      {u.lastLoginAt ? formatRelativeTime(u.lastLoginAt) : 'Never logged in'}
+                    </td>
+                    <td className="p-3">
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={async () => {
+                            const nextPw = window.prompt(`Enter a new password (min 6 chars) for "${u.username}":`);
+                            if (!nextPw) return;
+                            try {
+                              await api.adminUpdateUser(u.id, { password: nextPw });
+                              setFeedback(`Password reset for "${u.username}".`);
+                            } catch (err) {
+                              setFeedback(err instanceof Error ? err.message : 'Failed to reset password');
+                            }
+                          }}
+                        >
+                          Reset Password
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Delete ${u.username}`}
+                          onClick={async () => {
+                            if (window.confirm(`Delete user "${u.username}"? They will lose access immediately.`)) {
+                              await api.adminDeleteUser(u.id);
+                              setFeedback(`Deleted user "${u.username}".`);
+                              await refreshData();
+                            }
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-[var(--danger)]" />
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
         </div>
       )}
 

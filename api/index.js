@@ -134,6 +134,27 @@ function base64UrlToBytes(input) {
   }
   return bytes;
 }
+async function hashPassword(password, iterations = 1e5) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    { name: "PBKDF2" },
+    false,
+    ["deriveBits"]
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt,
+      iterations,
+      hash: "SHA-256"
+    },
+    keyMaterial,
+    256
+  );
+  return `pbkdf2:${iterations}:${bytesToBase64Url(salt)}:${bytesToBase64Url(new Uint8Array(bits))}`;
+}
 async function verifyPassword(password, storedHash) {
   const parts = storedHash.split(":");
   if (parts.length !== 4 || parts[0] !== "pbkdf2") return false;
@@ -2400,6 +2421,9 @@ async function requireAdmin(request, env) {
   if (!session) {
     return { response: errorResponse("Authentication required", 401, "UNAUTHORIZED") };
   }
+  if (session.role !== "admin") {
+    return { response: errorResponse("Administrator role required for this action", 403, "FORBIDDEN") };
+  }
   return { session };
 }
 async function handleAdminLogin(request, env) {
@@ -2872,6 +2896,93 @@ async function handleAdminExport(request, env) {
     200,
     { "Content-Disposition": 'attachment; filename="techpulse-metadata-export.json"' }
   );
+}
+async function handleAdminListUsers(request, env) {
+  const auth = await requireAdmin(request, env);
+  if ("response" in auth) return auth.response;
+  const res = await env.DB.prepare(
+    "SELECT id, username, role, created_at, last_login_at FROM admin_users ORDER BY created_at DESC"
+  ).all();
+  return jsonResponse({
+    ok: true,
+    ownerUsername: env.ADMIN_USERNAME || null,
+    items: (res.results ?? []).map((u) => ({
+      id: Number(u.id),
+      username: u.username,
+      role: u.role,
+      createdAt: u.created_at,
+      lastLoginAt: u.last_login_at
+    }))
+  });
+}
+async function handleAdminCreateUser(request, env) {
+  const auth = await requireAdmin(request, env);
+  if ("response" in auth) return auth.response;
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return errorResponse("Invalid JSON payload", 400);
+  }
+  const username = typeof body.username === "string" ? body.username.trim() : "";
+  const password = typeof body.password === "string" ? body.password : "";
+  const role = body.role === "admin" ? "admin" : "editor";
+  if (!/^[a-zA-Z0-9._-]{3,40}$/.test(username)) {
+    return errorResponse("Username must be 3\u201340 characters (letters, numbers, dot, underscore, or hyphen).", 400);
+  }
+  if (env.ADMIN_USERNAME && username.toLowerCase() === env.ADMIN_USERNAME.toLowerCase()) {
+    return errorResponse("That username is reserved for the owner account.", 409);
+  }
+  if (password.length < 6) {
+    return errorResponse("Password must be at least 6 characters long.", 400);
+  }
+  const passwordHash = await hashPassword(password, 1e5);
+  try {
+    await env.DB.prepare(
+      "INSERT INTO admin_users (username, password_hash, role) VALUES (?, ?, ?)"
+    ).bind(username, passwordHash, role).run();
+    return jsonResponse({ ok: true, username, role }, 201);
+  } catch {
+    return errorResponse("A user with that username already exists.", 409);
+  }
+}
+async function handleAdminUpdateUser(request, env, userId) {
+  const auth = await requireAdmin(request, env);
+  if ("response" in auth) return auth.response;
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return errorResponse("Invalid JSON payload", 400);
+  }
+  const updates = [];
+  const binds = [];
+  if (body.role === "admin" || body.role === "editor") {
+    updates.push("role = ?");
+    binds.push(body.role);
+  }
+  if (typeof body.password === "string" && body.password.length > 0) {
+    if (body.password.length < 6) {
+      return errorResponse("Password must be at least 6 characters long.", 400);
+    }
+    updates.push("password_hash = ?");
+    binds.push(await hashPassword(body.password, 1e5));
+  }
+  if (updates.length === 0) return errorResponse("No valid fields to update", 400);
+  binds.push(userId);
+  await env.DB.prepare(`UPDATE admin_users SET ${updates.join(", ")} WHERE id = ?`).bind(...binds).run();
+  return jsonResponse({ ok: true });
+}
+async function handleAdminDeleteUser(request, env, userId) {
+  const auth = await requireAdmin(request, env);
+  if ("response" in auth) return auth.response;
+  const target = await env.DB.prepare("SELECT username FROM admin_users WHERE id = ? LIMIT 1").bind(userId).first();
+  if (!target) return errorResponse("User not found", 404);
+  if (target.username === auth.session.username) {
+    return errorResponse("You cannot delete the account you are currently signed in with.", 400);
+  }
+  await env.DB.prepare("DELETE FROM admin_users WHERE id = ?").bind(userId).run();
+  return jsonResponse({ ok: true });
 }
 
 // worker/cache.ts
@@ -3615,6 +3726,18 @@ async function routeApi(request, env, ctx) {
   }
   if (method === "GET" && apiPath === "/api/admin/export") {
     return handleAdminExport(request, env);
+  }
+  if (method === "GET" && apiPath === "/api/admin/users") {
+    return handleAdminListUsers(request, env);
+  }
+  if (method === "POST" && apiPath === "/api/admin/users") {
+    return handleAdminCreateUser(request, env);
+  }
+  const adminUserMatch = /^\/api\/admin\/users\/(\d+)$/.exec(apiPath);
+  if (adminUserMatch) {
+    const id = Number.parseInt(adminUserMatch[1], 10);
+    if (method === "PATCH") return handleAdminUpdateUser(request, env, id);
+    if (method === "DELETE") return handleAdminDeleteUser(request, env, id);
   }
   return errorResponse(`API route not found: ${method} ${path}`, 404, "NOT_FOUND");
 }

@@ -5,6 +5,7 @@ import {
   buildSessionCookie,
   createSessionToken,
   getAdminSession,
+  hashPassword,
   type AdminSession,
 } from '../auth';
 import { runFeedCollection } from '../collector';
@@ -24,6 +25,9 @@ async function requireAdmin(request: Request, env: Env): Promise<{ session: Admi
   const session = await getAdminSession(request, env);
   if (!session) {
     return { response: errorResponse('Authentication required', 401, 'UNAUTHORIZED') };
+  }
+  if (session.role !== 'admin') {
+    return { response: errorResponse('Administrator role required for this action', 403, 'FORBIDDEN') };
   }
   return { session };
 }
@@ -582,4 +586,114 @@ export async function handleAdminExport(request: Request, env: Env): Promise<Res
     200,
     { 'Content-Disposition': 'attachment; filename="techpulse-metadata-export.json"' }
   );
+}
+
+// --- User Management (manage portal logins from any device without redeploys) ---
+
+export async function handleAdminListUsers(request: Request, env: Env): Promise<Response> {
+  const auth = await requireAdmin(request, env);
+  if ('response' in auth) return auth.response;
+
+  const res = await env.DB.prepare(
+    'SELECT id, username, role, created_at, last_login_at FROM admin_users ORDER BY created_at DESC'
+  ).all<{ id: number; username: string; role: 'admin' | 'editor'; created_at: string; last_login_at: string | null }>();
+
+  return jsonResponse({
+    ok: true,
+    ownerUsername: env.ADMIN_USERNAME || null,
+    items: (res.results ?? []).map((u) => ({
+      id: Number(u.id),
+      username: u.username,
+      role: u.role,
+      createdAt: u.created_at,
+      lastLoginAt: u.last_login_at,
+    })),
+  });
+}
+
+export async function handleAdminCreateUser(request: Request, env: Env): Promise<Response> {
+  const auth = await requireAdmin(request, env);
+  if ('response' in auth) return auth.response;
+
+  let body: { username?: unknown; password?: unknown; role?: unknown };
+  try {
+    body = (await request.json()) as { username?: unknown; password?: unknown; role?: unknown };
+  } catch {
+    return errorResponse('Invalid JSON payload', 400);
+  }
+
+  const username = typeof body.username === 'string' ? body.username.trim() : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  const role: 'admin' | 'editor' = body.role === 'admin' ? 'admin' : 'editor';
+
+  if (!/^[a-zA-Z0-9._-]{3,40}$/.test(username)) {
+    return errorResponse('Username must be 3–40 characters (letters, numbers, dot, underscore, or hyphen).', 400);
+  }
+  if (env.ADMIN_USERNAME && username.toLowerCase() === env.ADMIN_USERNAME.toLowerCase()) {
+    return errorResponse('That username is reserved for the owner account.', 409);
+  }
+  if (password.length < 6) {
+    return errorResponse('Password must be at least 6 characters long.', 400);
+  }
+
+  const passwordHash = await hashPassword(password, 100_000);
+  try {
+    await env.DB.prepare(
+      'INSERT INTO admin_users (username, password_hash, role) VALUES (?, ?, ?)'
+    )
+      .bind(username, passwordHash, role)
+      .run();
+    return jsonResponse({ ok: true, username, role }, 201);
+  } catch {
+    return errorResponse('A user with that username already exists.', 409);
+  }
+}
+
+export async function handleAdminUpdateUser(request: Request, env: Env, userId: number): Promise<Response> {
+  const auth = await requireAdmin(request, env);
+  if ('response' in auth) return auth.response;
+
+  let body: { password?: unknown; role?: unknown };
+  try {
+    body = (await request.json()) as { password?: unknown; role?: unknown };
+  } catch {
+    return errorResponse('Invalid JSON payload', 400);
+  }
+
+  const updates: string[] = [];
+  const binds: (string | number)[] = [];
+
+  if (body.role === 'admin' || body.role === 'editor') {
+    updates.push('role = ?');
+    binds.push(body.role);
+  }
+  if (typeof body.password === 'string' && body.password.length > 0) {
+    if (body.password.length < 6) {
+      return errorResponse('Password must be at least 6 characters long.', 400);
+    }
+    updates.push('password_hash = ?');
+    binds.push(await hashPassword(body.password, 100_000));
+  }
+
+  if (updates.length === 0) return errorResponse('No valid fields to update', 400);
+  binds.push(userId);
+  await env.DB.prepare(`UPDATE admin_users SET ${updates.join(', ')} WHERE id = ?`).bind(...binds).run();
+  return jsonResponse({ ok: true });
+}
+
+export async function handleAdminDeleteUser(request: Request, env: Env, userId: number): Promise<Response> {
+  const auth = await requireAdmin(request, env);
+  if ('response' in auth) return auth.response;
+
+  const target = await env.DB.prepare('SELECT username FROM admin_users WHERE id = ? LIMIT 1')
+    .bind(userId)
+    .first<{ username: string }>();
+
+  if (!target) return errorResponse('User not found', 404);
+  if (target.username === auth.session.username) {
+    return errorResponse('You cannot delete the account you are currently signed in with.', 400);
+  }
+
+  await env.DB.prepare('DELETE FROM admin_users WHERE id = ?').bind(userId).run();
+  return jsonResponse({ ok: true });
 }
