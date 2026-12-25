@@ -1,13 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "buildCommand": "npm run build:frontend",
+  "buildCommand": "npm run build:vercel",
   "outputDirectory": "dist",
   "functions": {
-    "api/index.ts": {
+    "api/index.js": {
       "maxDuration": 30
     },
-    "api/collect.ts": {
+    "api/collect.js": {
       "maxDuration": 60,
       "experimentalTriggers": [
         { "type": "schedule/v1beta" }

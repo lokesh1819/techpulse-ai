@@ -1,11 +1,11 @@
 /**
  * Vercel Functions catch-all handler for /api/*, /rss.xml, /rss/:slug.xml, /sitemap.xml, and /robots.txt.
- * Reuses the exact same router, security controls, FTS5 search, and SEO generators as Cloudflare Workers.
+ * Bundled by scripts/build-vercel-api.mjs -> api/index.js
  */
-import { routeApi } from '../worker/router';
-import { errorResponse, isValidSlug } from '../worker/security';
-import { handleRobotsTxt, handleRssFeed, handleSitemapXml } from '../worker/seo';
-import { createNoopExecutionContext, getVercelEnv } from './_lib/envAdapter';
+import { routeApi } from '../../worker/router';
+import { errorResponse, isValidSlug } from '../../worker/security';
+import { handleRobotsTxt, handleRssFeed, handleSitemapXml } from '../../worker/seo';
+import { createNoopExecutionContext, getVercelEnv } from '../_lib/envAdapter';
 
 async function handler(request: Request): Promise<Response> {
   const env = getVercelEnv();
@@ -18,7 +18,10 @@ async function handler(request: Request): Promise<Response> {
   let path = incomingUrl.pathname;
 
   if (rewrittenPath) {
-    const cleanTarget = new URL(rewrittenPath.startsWith('/') ? rewrittenPath : `/${rewrittenPath}`, incomingUrl.origin);
+    const cleanTarget = new URL(
+      rewrittenPath.startsWith('/') ? rewrittenPath : `/${rewrittenPath}`,
+      incomingUrl.origin
+    );
     incomingUrl.searchParams.forEach((value, key) => {
       if (key !== '__tp_path') cleanTarget.searchParams.append(key, value);
     });

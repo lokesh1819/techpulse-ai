@@ -1,10 +1,10 @@
 /**
  * Private Vercel Schedules handler for automated 24/7 RSS/Atom collection.
- * Invoked every 15 minutes by Vercel's scheduler — not publicly reachable.
+ * Bundled by scripts/build-vercel-api.mjs -> api/collect.js
  */
 import { handleSchedule } from '@vercel/schedules';
-import { runFeedCollection } from '../worker/collector';
-import { getVercelEnv } from './_lib/envAdapter';
+import { runFeedCollection } from '../../worker/collector';
+import { getVercelEnv } from '../_lib/envAdapter';
 
 export const POST = handleSchedule(async (metadata) => {
   const env = getVercelEnv();

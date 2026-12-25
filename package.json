@@ -9,6 +9,8 @@
     "dev:worker": "wrangler dev --local",
     "build": "tsc -b && vite build",
     "build:frontend": "vite build",
+    "build:api": "node scripts/build-vercel-api.mjs",
+    "build:vercel": "npm run build:frontend && npm run build:api",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.worker.json --noEmit",
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
